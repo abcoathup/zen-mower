@@ -155,7 +155,7 @@
     vw = window.innerWidth; vh = window.innerHeight;
     W = vw; H = vh;
     cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
-    deck = clamp(Math.min(W, H) * 0.115, 38, 70);
+    deck = clamp(Math.min(W, H) * 0.135, 44, 82);
 
     let lc, dc, tc, dctx, tctx;
     [lc, lctx] = makeCanvas(W, H); lawn = lc;
@@ -187,10 +187,11 @@
     // obstacles
     obstacles = [];
     const start = { x: W / 2, y: H - Math.max(deck * 1.6, 90) };
-    const want = clamp(Math.round(W * H / 85000), 3, 9);
-    const kinds = ['pond', 'tree', 'bed', 'rock', 'tree', 'bed', 'rock'];
+    const want = clamp(Math.round(W * H / 70000), 4, 10);
+    const pondOk = Math.random() < .35;   // an occasional pond, one at most
+    const kinds = ['tree', 'tree', 'tree', 'tree', 'bed', 'rock'];
     for (let tries = 0; obstacles.length < want && tries < 500; tries++) {
-      const kind = obstacles.length === 0 ? 'pond' : kinds[Math.floor(Math.random() * kinds.length)];
+      const kind = obstacles.length === 1 && pondOk ? 'pond' : kinds[Math.floor(Math.random() * kinds.length)];
       const r = deck * ({ pond: rand(1.3, 1.9), tree: rand(.9, 1.3), bed: rand(.9, 1.3), rock: rand(.5, .8) })[kind];
       const m = r + deck * 1.4;
       if (W < m * 2 + 10 || H < m * 2 + 150) continue;
