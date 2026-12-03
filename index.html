@@ -517,6 +517,7 @@
     avoid(mower.x, mower.y, deck * .55);
     an.x += vx * dt; an.y += vy * dt;
     an.moving = Math.hypot(vx, vy) > 5;
+    if (!an.said && an.x > 0 && an.x < W && an.y > 0 && an.y < H) { an.said = true; say('Watch out for the ' + an.type + '.'); }
     if (an.moving) { let df = Math.atan2(vy, vx) - an.a; df = Math.atan2(Math.sin(df), Math.cos(df)); an.a += df * Math.min(1, dt * 9); }
     const pad = deck * 2;
     if (an.x < -pad || an.x > W + pad || an.y < -pad || an.y > H + pad) { animal = null; nextAnimal = now + petGap(); }
