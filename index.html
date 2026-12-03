@@ -136,7 +136,7 @@
     return [o.ax + vx * t, o.ay + vy * t];
   }
   let mower, target = null, particles = [], dirty = true, celebrated = false;
-  let noisePattern = null;
+  let cutLight = null, cutDark = null;
 
   const lines = [
     ['A fresh lawn.', 'Breathe in. Cut grass.'],
@@ -153,14 +153,26 @@
     return [c, x];
   }
 
-  function makeNoise() {
-    const c = document.createElement('canvas'); c.width = c.height = 96;
-    const x = c.getContext('2d');
-    for (let i = 0; i < 1400; i++) {
-      x.fillStyle = Math.random() < .5 ? 'rgba(255,255,220,.10)' : 'rgba(30,70,20,.10)';
-      x.fillRect(Math.random() * 96, Math.random() * 96, 1.5, rand(2, 5));
+  // seamless tile of short, freshly cut grass in a given shade
+  function makeCut(base, blades) {
+    const n = 256, c = document.createElement('canvas'); c.width = c.height = Math.round(n * dpr);
+    const x = c.getContext('2d'); x.scale(dpr, dpr);
+    x.fillStyle = base; x.fillRect(0, 0, n, n);
+    x.lineWidth = 1.2; x.lineCap = 'round';
+    for (const col of blades) {
+      x.strokeStyle = col; x.beginPath();
+      for (let i = 0; i < 1700; i++) {
+        const px = Math.random() * n, py = Math.random() * n, a = -Math.PI / 2 + rand(-.7, .7), l = rand(3, 6.5);
+        for (let ox = -n; ox <= n; ox += n) for (let oy = -n; oy <= n; oy += n) {
+          if (px + ox < -8 || px + ox > n + 8 || py + oy < -8 || py + oy > n + 8) continue;
+          x.moveTo(px + ox, py + oy); x.lineTo(px + ox + Math.cos(a) * l, py + oy + Math.sin(a) * l);
+        }
+      }
+      x.stroke();
     }
-    return c;
+    const p = lctx.createPattern(c, 'repeat');
+    try { p.setTransform(new DOMMatrix().scale(1 / dpr)); } catch (_) {}
+    return p;
   }
 
   // ---------- garden ----------
@@ -176,7 +188,8 @@
     [dc, dctx] = makeCanvas(W, H); decor = dc;
     [tc, tctx] = makeCanvas(W, H); top = tc;
     [hoseC, hctx] = makeCanvas(W, H); spray = null;
-    noisePattern = lctx.createPattern(makeNoise(), 'repeat');
+    cutLight = makeCut('#93c570', ['#7cb159', '#b2df8c', '#9bcd76', '#6ea54f', '#a6d680']);
+    cutDark = makeCut('#76a856', ['#5d8e43', '#8fbf6a', '#6fa050', '#54843d', '#84b561']);
 
     // long grass
     lctx.fillStyle = '#4c7a3c'; lctx.fillRect(0, 0, W, H);
@@ -434,11 +447,10 @@
   function mowSegment(x0, y0, x1, y1) {
     const a = Math.atan2(y1 - y0, x1 - x0);
     const k = (Math.cos(a - 0.5) + 1) / 2;       // stripe shade depends on heading
-    const col = `rgb(${Math.round(122 + 34 * k)},${Math.round(172 + 30 * k)},${Math.round(88 + 26 * k)})`;
     lctx.lineCap = 'round'; lctx.lineWidth = deck;
     lctx.beginPath(); lctx.moveTo(x0, y0); lctx.lineTo(x1, y1);
-    lctx.strokeStyle = col; lctx.stroke();
-    lctx.strokeStyle = noisePattern; lctx.stroke();
+    lctx.strokeStyle = cutLight; lctx.stroke();            // short grass, light shade
+    lctx.globalAlpha = 1 - k; lctx.strokeStyle = cutDark; lctx.stroke(); lctx.globalAlpha = 1;   // blended towards the dark shade
 
     const rad = deck / 2 + cs * .35;
     const i0 = clamp(Math.floor((x1 - rad) / cs), 0, cols - 1), i1 = clamp(Math.floor((x1 + rad) / cs), 0, cols - 1);
