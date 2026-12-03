@@ -129,7 +129,12 @@
   let lawn, lctx, decor, top;       // offscreen layers
   let obstacles = [];
   let grid, cols, rows, cs, lawnCells = 0, mowedCells = 0;
-  let drive = null;
+  let drive = null, pavers = [];
+  function nearest(o, px, py) {
+    const vx = o.bx - o.ax, vy = o.by - o.ay, l = vx * vx + vy * vy;
+    const t = l ? clamp(((px - o.ax) * vx + (py - o.ay) * vy) / l, 0, 1) : 0;
+    return [o.ax + vx * t, o.ay + vy * t];
+  }
   let mower, target = null, particles = [], dirty = true, celebrated = false;
   let noisePattern = null;
 
@@ -193,39 +198,64 @@
       if (!yellow) { lctx.fillStyle = '#eec643'; lctx.beginPath(); lctx.arc(x, y, 1, 0, TAU); lctx.fill(); }
     }
 
-    // yard: a front yard has a driveway down one side, a back yard has a Hills hoist
-    obstacles = []; drive = null;
-    const back = Math.random() < .5;
-    let lx0 = 0, lx1 = W;
-    if (!back) {
+    // yard: front (driveway down one side), back (Hills hoist with pavers), or just a plain lawn
+    obstacles = []; drive = null; pavers = [];
+    const pick = Math.random(), yard = pick < .35 ? 'front' : pick < .7 ? 'back' : 'plain';
+    let lx0 = 0, lx1 = W, path = null;
+    if (yard === 'front') {
       const dw = clamp(W * .21, deck * 1.7, deck * 3);
       drive = Math.random() < .5 ? { x: 0, w: dw } : { x: W - dw, w: dw };
       if (drive.x === 0) lx0 = dw; else lx1 = W - dw;
       drawDrive(dctx, drive, lx0 > 0 ? lx0 : lx1);
     }
     const start = { x: (lx0 + lx1) / 2, y: H - Math.max(deck * 1.6, 90) };
-    const want = clamp(Math.round((lx1 - lx0) * H / 70000), 4, 10);
-    const kinds = ['tree', 'tree', 'tree', 'tree', 'bed', 'rock'];
-    const queue = back ? ['hoist'] : [];
-    queue.push('hose', 'tree', 'tree');
-    if (Math.random() < .35) queue.push('pond');          // an occasional pond, one at most
-    while (queue.length < want + (back ? 1 : 0)) queue.push(kinds[Math.floor(Math.random() * kinds.length)]);
+    const want = clamp(Math.round((lx1 - lx0) * H / 38000), 8, 16);
+    document.body.dataset.yard = yard;
+    const kinds = ['tree', 'tree', 'tree', 'tree', 'tree', 'bed', 'rock'];
+    const queue = yard === 'back' ? ['hoist'] : [];
+    if (yard !== 'front' && Math.random() < .75) queue.push('slide');
+    queue.push('hose', 'tree', 'tree', 'tree', 'tree');
+    if (Math.random() < .3) queue.push('pond');          // an occasional pond, one at most
+    while (queue.length < want) queue.push(kinds[Math.floor(Math.random() * kinds.length)]);
     for (const kind of queue) {
-      for (let tries = 0; tries < 250; tries++) {
-        let r, sp, x, y;
+      for (let tries = 0; tries < 300; tries++) {
+        let r, sp, x, y, a = 0, half = 0;
         if (kind === 'hoist') {
           r = deck * .22; sp = Math.min(deck * 1.9, (lx1 - lx0) * .3);
           const m = sp + deck * .6;
           x = rand(lx0 + m, lx1 - m); y = rand(H * .25, H * .62);
         } else {
-          r = deck * ({ pond: rand(1.3, 1.9), tree: rand(.75, 1.1), bed: rand(.8, 1.1), rock: rand(.5, .8), hose: .72 })[kind]; sp = r;
-          const m = r + deck * 1.15;
+          r = deck * ({ pond: rand(1.3, 1.8), tree: rand(.65, 1), bed: rand(.75, 1), rock: rand(.5, .75), hose: .72, slide: .4 })[kind]; sp = r;
+          if (kind === 'slide') { a = rand(0, TAU); half = deck * .95; sp = half + r; }
+          const m = sp + deck * 1.1;
           if (lx1 - lx0 < m * 2 + 10 || H < m * 2 + 150) break;
           x = rand(lx0 + m, lx1 - m); y = rand(m + 50, H - m);
+          if (kind === 'tree' && Math.random() < .6) {       // many trees hug the fence line
+            const side = Math.random();
+            if (side < .42) { x = lx0 + r * rand(.1, .5); y = rand(70 + r, H - r - deck * 1.5); }
+            else if (side < .84) { x = lx1 - r * rand(.1, .5); y = rand(70 + r, H - r - deck * 1.5); }
+            else { y = r * rand(.1, .5); x = rand(lx0 + (lx1 - lx0) * .32, lx1 - (lx1 - lx0) * .32); }
+          }
         }
         if (Math.hypot(x - start.x, y - start.y) < sp + deck * 2.2) continue;
-        if (obstacles.some(o => Math.hypot(x - o.x, y - o.y) < sp + o.sp + deck * (kind === 'hoist' || o.kind === 'hoist' ? .4 : 1.5))) continue;
-        obstacles.push({ kind, x, y, r, sp }); break;
+        if (obstacles.some(o => Math.hypot(x - o.x, y - o.y) < sp + o.sp + deck * (kind === 'hoist' || o.kind === 'hoist' ? .4 : 1.15))) continue;
+        if (path && Math.abs(y - path.y) < sp + deck * .5 && x > path.x0 - sp && x < path.x1 + sp) continue;
+        obstacles.push({ kind, x, y, r, sp, a,
+          ax: x - Math.cos(a) * half, ay: y - Math.sin(a) * half, bx: x + Math.cos(a) * half, by: y + Math.sin(a) * half });
+        if (kind === 'hoist') {                             // stepping pavers from the house side to the line
+          const left = x < (lx0 + lx1) / 2, step = deck * .82, h = deck * .27;
+          path = { y, x0: left ? 0 : x, x1: left ? x : W };
+          for (let px = left ? step * .45 : W - step * .45; Math.abs(px - x) > deck * .55; px += left ? step : -step)
+            pavers.push({ x: px, y: y + rand(-2, 2), h, rot: rand(-.09, .09) });
+          for (const pv of pavers) {
+            dctx.save(); dctx.translate(pv.x, pv.y); dctx.rotate(pv.rot);
+            dctx.fillStyle = 'rgba(20,40,15,.25)'; dctx.fillRect(-h + 1.5, -h + 2.5, h * 2, h * 2);
+            dctx.fillStyle = '#a9a595'; dctx.fillRect(-h, -h, h * 2, h * 2);
+            dctx.fillStyle = '#cdc9ba'; dctx.fillRect(-h + 1.5, -h + 1.5, h * 2 - 3, h * 2 - 3);
+            dctx.restore();
+          }
+        }
+        break;
       }
     }
     for (const o of obstacles) drawObstacle(dctx, tctx, o);
@@ -235,7 +265,8 @@
     grid = new Uint8Array(cols * rows); lawnCells = 0; mowedCells = 0;
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
       const x = (i + .5) * cs, y = (j + .5) * cs;
-      if ((drive && x > drive.x && x < drive.x + drive.w) || obstacles.some(o => Math.hypot(x - o.x, y - o.y) < o.r + cs * .8)) grid[j * cols + i] = 2;
+      if ((drive && x > drive.x && x < drive.x + drive.w) || pavers.some(v => Math.abs(x - v.x) < v.h && Math.abs(y - v.y) < v.h) ||
+          obstacles.some(o => { const n = nearest(o, x, y); return Math.hypot(x - n[0], y - n[1]) < o.r + cs * .8; })) grid[j * cols + i] = 2;
       else lawnCells++;
     }
 
@@ -313,6 +344,29 @@
       c.fillStyle = '#b8902f'; c.fillRect(-r * .04, -r * .1, r * .26, r * .2);
       c.fillStyle = '#e0bd5a'; c.fillRect(r * .2, -r * .07, r * .14, r * .14);
       c.restore();
+    } else if (o.kind === 'slide') {
+      const d = deck, L = d * 2.7, x0 = -L / 2;
+      const shape = (ox, oy, shadow) => {
+        c.save(); c.translate(x + ox, y + oy); c.rotate(o.a);
+        // ladder
+        c.strokeStyle = shadow || '#8d9196'; c.lineWidth = d * .06; c.lineCap = 'round'; c.beginPath();
+        c.moveTo(x0, -d * .2); c.lineTo(x0 + d * .7, -d * .2); c.moveTo(x0, d * .2); c.lineTo(x0 + d * .7, d * .2);
+        for (let k = 0; k < 4; k++) { c.moveTo(x0 + d * (.08 + k * .16), -d * .2); c.lineTo(x0 + d * (.08 + k * .16), d * .2); }
+        c.stroke();
+        // platform
+        c.fillStyle = shadow || '#3f7fb5'; c.beginPath(); c.roundRect ? c.roundRect(x0 + d * .62, -d * .34, d * .5, d * .68, d * .08) : c.rect(x0 + d * .62, -d * .34, d * .5, d * .68); c.fill();
+        // chute, flaring a little at the bottom
+        const cs0 = x0 + d * 1.05, ce = L / 2;
+        const chute = (w0, w1, inset) => { c.beginPath(); c.moveTo(cs0, -w0); c.lineTo(ce - d * .25 - inset, -w1); c.quadraticCurveTo(ce - inset, -w1, ce - inset, 0); c.quadraticCurveTo(ce - inset, w1, ce - d * .25 - inset, w1); c.lineTo(cs0, w0); c.closePath(); };
+        c.fillStyle = shadow || '#cf9a26'; chute(d * .27, d * .33, 0); c.fill();
+        if (!shadow) {
+          const g = c.createLinearGradient(cs0, 0, ce, 0); g.addColorStop(0, '#f6d568'); g.addColorStop(1, '#e8b93c');
+          c.fillStyle = g; chute(d * .17, d * .23, d * .07); c.fill();
+          c.fillStyle = '#5a9bd0'; c.fillRect(x0 + d * .7, -d * .26, d * .34, d * .52);
+        }
+        c.restore();
+      };
+      shape(3, 5, 'rgba(20,40,15,.28)'); shape(0, 0, null);
     } else if (o.kind === 'hoist') {
       const L = o.sp, d = deck;
       const frame = (g, ox, oy) => {
@@ -421,8 +475,8 @@
       const px = m.x, py = m.y;
       m.x += Math.cos(m.a) * m.v * dt; m.y += Math.sin(m.a) * m.v * dt;
       for (const o of obstacles) {
-        const dx = m.x - o.x, dy = m.y - o.y, d = Math.hypot(dx, dy) || 1, min = o.r + deck * .45;
-        if (d < min) { m.x = o.x + dx / d * min; m.y = o.y + dy / d * min; if (o.kind === 'hose') say("Don’t cut the hose."); }
+        const n = nearest(o, m.x, m.y), dx = m.x - n[0], dy = m.y - n[1], d = Math.hypot(dx, dy) || 1, min = o.r + deck * .45;
+        if (d < min) { m.x = n[0] + dx / d * min; m.y = n[1] + dy / d * min; if (o.kind === 'hose') say("Don’t cut the hose."); }
       }
       const e = deck * .3;
       m.x = clamp(m.x, e, W - e); m.y = clamp(m.y, e, H - e);
