@@ -5,6 +5,14 @@
 <title>Zen Mower</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="description" content="A calm lawn mowing game. No timer, no score. Just stripes.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Zen Mower">
+<meta property="og:description" content="A calm lawn mowing game. No timer, no score. Just stripes.">
+<meta property="og:url" content="https://abcoathup.github.io/zen-mower/">
+<meta property="og:image" content="https://abcoathup.github.io/zen-mower/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -121,6 +129,7 @@
   let lawn, lctx, decor, top;       // offscreen layers
   let obstacles = [];
   let grid, cols, rows, cs, lawnCells = 0, mowedCells = 0;
+  let drive = null;
   let mower, target = null, particles = [], dirty = true, celebrated = false;
   let noisePattern = null;
 
@@ -184,21 +193,40 @@
       if (!yellow) { lctx.fillStyle = '#eec643'; lctx.beginPath(); lctx.arc(x, y, 1, 0, TAU); lctx.fill(); }
     }
 
-    // obstacles
-    obstacles = [];
-    const start = { x: W / 2, y: H - Math.max(deck * 1.6, 90) };
-    const want = clamp(Math.round(W * H / 70000), 4, 10);
-    const pondOk = Math.random() < .35;   // an occasional pond, one at most
+    // yard: a front yard has a driveway down one side, a back yard has a Hills hoist
+    obstacles = []; drive = null;
+    const back = Math.random() < .5;
+    let lx0 = 0, lx1 = W;
+    if (!back) {
+      const dw = clamp(W * .21, deck * 1.7, deck * 3);
+      drive = Math.random() < .5 ? { x: 0, w: dw } : { x: W - dw, w: dw };
+      if (drive.x === 0) lx0 = dw; else lx1 = W - dw;
+      drawDrive(dctx, drive, lx0 > 0 ? lx0 : lx1);
+    }
+    const start = { x: (lx0 + lx1) / 2, y: H - Math.max(deck * 1.6, 90) };
+    const want = clamp(Math.round((lx1 - lx0) * H / 70000), 4, 10);
     const kinds = ['tree', 'tree', 'tree', 'tree', 'bed', 'rock'];
-    for (let tries = 0; obstacles.length < want && tries < 1500; tries++) {
-      const kind = obstacles.length < 2 ? 'tree' : obstacles.length === 2 && pondOk ? 'pond' : kinds[Math.floor(Math.random() * kinds.length)];
-      const r = deck * ({ pond: rand(1.3, 1.9), tree: rand(.75, 1.1), bed: rand(.8, 1.1), rock: rand(.5, .8) })[kind];
-      const m = r + deck * 1.15;
-      if (W < m * 2 + 10 || H < m * 2 + 150) continue;
-      const x = rand(m, W - m), y = rand(m + 50, H - m);
-      if (Math.hypot(x - start.x, y - start.y) < r + deck * 2.2) continue;
-      if (obstacles.some(o => Math.hypot(x - o.x, y - o.y) < r + o.r + deck * 1.5)) continue;
-      obstacles.push({ kind, x, y, r });
+    const queue = back ? ['hoist'] : [];
+    queue.push('hose', 'tree', 'tree');
+    if (Math.random() < .35) queue.push('pond');          // an occasional pond, one at most
+    while (queue.length < want + (back ? 1 : 0)) queue.push(kinds[Math.floor(Math.random() * kinds.length)]);
+    for (const kind of queue) {
+      for (let tries = 0; tries < 250; tries++) {
+        let r, sp, x, y;
+        if (kind === 'hoist') {
+          r = deck * .22; sp = Math.min(deck * 1.9, (lx1 - lx0) * .3);
+          const m = sp + deck * .6;
+          x = rand(lx0 + m, lx1 - m); y = rand(H * .25, H * .62);
+        } else {
+          r = deck * ({ pond: rand(1.3, 1.9), tree: rand(.75, 1.1), bed: rand(.8, 1.1), rock: rand(.5, .8), hose: .72 })[kind]; sp = r;
+          const m = r + deck * 1.15;
+          if (lx1 - lx0 < m * 2 + 10 || H < m * 2 + 150) break;
+          x = rand(lx0 + m, lx1 - m); y = rand(m + 50, H - m);
+        }
+        if (Math.hypot(x - start.x, y - start.y) < sp + deck * 2.2) continue;
+        if (obstacles.some(o => Math.hypot(x - o.x, y - o.y) < sp + o.sp + deck * (kind === 'hoist' || o.kind === 'hoist' ? .4 : 1.5))) continue;
+        obstacles.push({ kind, x, y, r, sp }); break;
+      }
     }
     for (const o of obstacles) drawObstacle(dctx, tctx, o);
 
@@ -207,7 +235,7 @@
     grid = new Uint8Array(cols * rows); lawnCells = 0; mowedCells = 0;
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
       const x = (i + .5) * cs, y = (j + .5) * cs;
-      if (obstacles.some(o => Math.hypot(x - o.x, y - o.y) < o.r + cs * .8)) grid[j * cols + i] = 2;
+      if ((drive && x > drive.x && x < drive.x + drive.w) || obstacles.some(o => Math.hypot(x - o.x, y - o.y) < o.r + cs * .8)) grid[j * cols + i] = 2;
       else lawnCells++;
     }
 
@@ -227,6 +255,20 @@
       i ? c.lineTo(px, py) : c.moveTo(px, py);
     }
     c.closePath();
+  }
+
+  function drawDrive(c, dv, edge) {
+    c.fillStyle = '#cbc8bc'; c.fillRect(dv.x, 0, dv.w, H);
+    for (let i = 0, n = dv.w * H / 60; i < n; i++) {
+      c.fillStyle = Math.random() < .5 ? 'rgba(255,255,255,.14)' : 'rgba(70,65,55,.10)';
+      c.fillRect(dv.x + Math.random() * dv.w, Math.random() * H, 1.6, 1.6);
+    }
+    c.strokeStyle = 'rgba(70,65,55,.22)'; c.lineWidth = 1.5; c.beginPath();
+    const gap = dv.w * 1.15;
+    for (let y = gap * .6; y < H; y += gap) { c.moveTo(dv.x, y); c.lineTo(dv.x + dv.w, y); }
+    c.moveTo(dv.x + dv.w / 2, 0); c.lineTo(dv.x + dv.w / 2, H); c.stroke();
+    c.fillStyle = 'rgba(60,55,50,.10)'; blob(c, dv.x + dv.w * .5, H * rand(.3, .6), dv.w * .13, .12, 2); c.fill();
+    c.fillStyle = '#a9a698'; c.fillRect(edge - 2.5, 0, 5, H);
   }
 
   function drawObstacle(c, t, o) {
@@ -258,6 +300,49 @@
         for (let k = 0; k < 5; k++) { c.beginPath(); c.arc(px + Math.cos(k * 1.257) * pr * .6, py + Math.sin(k * 1.257) * pr * .6, pr * .5, 0, TAU); c.fill(); }
         c.fillStyle = cols[1]; c.beginPath(); c.arc(px, py, pr * .35, 0, TAU); c.fill();
       }
+    } else if (o.kind === 'hose') {
+      const pts = [];
+      for (let i = 0; i <= 100; i++) { const t = i / 100, a = seed + t * 3.2 * TAU, q = r * (.28 + .66 * t); pts.push([x + Math.cos(a) * q, y + Math.sin(a) * q]); }
+      const path = (ox, oy) => { c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0] + ox, p[1] + oy) : c.moveTo(p[0] + ox, p[1] + oy)); };
+      c.lineCap = 'round'; c.lineJoin = 'round';
+      c.strokeStyle = 'rgba(20,40,15,.28)'; c.lineWidth = r * .2; path(2, 3.5); c.stroke();
+      c.strokeStyle = '#2c7450'; c.lineWidth = r * .17; path(0, 0); c.stroke();
+      c.strokeStyle = '#5fae7f'; c.lineWidth = r * .05; path(-.8, -.8); c.stroke();
+      const e = pts[100], b = pts[97], ea = Math.atan2(e[1] - b[1], e[0] - b[0]);
+      c.save(); c.translate(e[0], e[1]); c.rotate(ea);
+      c.fillStyle = '#b8902f'; c.fillRect(-r * .04, -r * .1, r * .26, r * .2);
+      c.fillStyle = '#e0bd5a'; c.fillRect(r * .2, -r * .07, r * .14, r * .14);
+      c.restore();
+    } else if (o.kind === 'hoist') {
+      const L = o.sp, d = deck;
+      const frame = (g, ox, oy) => {
+        g.beginPath();
+        for (let k = 0; k < 4; k++) { const a = seed + k * Math.PI / 2; g.moveTo(x + ox, y + oy); g.lineTo(x + ox + Math.cos(a) * L, y + oy + Math.sin(a) * L); }
+      };
+      const ring = (g, f, ox, oy) => {
+        g.beginPath();
+        for (let k = 0; k <= 4; k++) { const a = seed + k * Math.PI / 2, px = x + ox + Math.cos(a) * L * f, py = y + oy + Math.sin(a) * L * f; k ? g.lineTo(px, py) : g.moveTo(px, py); }
+      };
+      const fr = [.4, .6, .8, 1];
+      c.fillStyle = '#8d9196'; c.beginPath(); c.arc(x, y, d * .2, 0, TAU); c.fill();
+      c.strokeStyle = 'rgba(20,40,15,.2)'; c.lineCap = 'round';
+      c.lineWidth = 3; frame(c, L * .1, L * .14); c.stroke();
+      c.lineWidth = 1.6; for (const f of fr) { ring(c, f, L * .1, L * .14); c.stroke(); }
+      t.lineCap = 'round';
+      t.strokeStyle = '#c3c7cb'; t.lineWidth = Math.max(3, d * .07); frame(t, 0, 0); t.stroke();
+      t.strokeStyle = 'rgba(245,245,238,.9)'; t.lineWidth = 1.3; for (const f of fr) { ring(t, f, 0, 0); t.stroke(); }
+      // a little washing on the line
+      const cloth = ['#e9a6b8', '#f4efe1', '#8fb8d8', '#f1c453', '#f08a5d', '#b9a4dc'];
+      t.lineCap = 'butt';
+      for (let n = 0; n < 6; n++) {
+        const f = fr[1 + Math.floor(rand(0, 3))], k = Math.floor(rand(0, 4)), a0 = seed + k * Math.PI / 2, a1 = a0 + Math.PI / 2;
+        const ax = x + Math.cos(a0) * L * f, ay = y + Math.sin(a0) * L * f, bx = x + Math.cos(a1) * L * f, by = y + Math.sin(a1) * L * f;
+        const u = rand(.15, .55), v = u + rand(.18, .3);
+        t.strokeStyle = cloth[n]; t.lineWidth = d * rand(.09, .14);
+        t.beginPath(); t.moveTo(ax + (bx - ax) * u, ay + (by - ay) * u); t.lineTo(ax + (bx - ax) * v, ay + (by - ay) * v); t.stroke();
+      }
+      t.fillStyle = '#7d8186'; t.beginPath(); t.arc(x, y, d * .11, 0, TAU); t.fill();
+      t.fillStyle = '#c3c7cb'; t.beginPath(); t.arc(x, y, d * .05, 0, TAU); t.fill();
     } else { // tree: shade on the lawn, canopy above the mower
       c.fillStyle = 'rgba(20,45,15,.28)'; blob(c, x + r * .22, y + r * .28, r * 1.12, .07, seed); c.fill();
       t.fillStyle = '#356b35'; blob(t, x, y, r * 1.1, .07, seed); t.fill();
