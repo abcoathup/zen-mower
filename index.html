@@ -294,7 +294,7 @@
     }
 
     mower = { x: start.x, y: start.y, a: -Math.PI / 2, v: 0, blade: 0 };
-    particles = []; target = null; celebrated = false;
+    particles = []; target = null; celebrated = false; animal = null; nextAnimal = 0;
     $('done').classList.remove('show');
     mowSegment(mower.x, mower.y + 1, mower.x, mower.y);
     updateHud(); dirty = true;
@@ -488,6 +488,84 @@
     sayTimer = setTimeout(() => { h.style.transition = ''; h.style.opacity = 0; }, 2200);
   }
 
+  // ---------- visitors: now and then a dog, a cat or a chook trots across the lawn ----------
+  let animal = null, nextAnimal = 0;
+  const petGap = () => location.hash === '#pets' ? 1500 : rand(20000, 45000);
+  function spawnAnimal() {
+    const type = ['dog', 'cat', 'chicken'][Math.floor(rand(0, 3))];
+    const horiz = Math.random() < .75, fwd = Math.random() < .5, pad = deck * 1.2;
+    let x, y, tx, ty;
+    if (horiz) { x = fwd ? -pad : W + pad; tx = fwd ? W + pad : -pad; y = rand(H * .15, H * .85); ty = rand(H * .15, H * .85); }
+    else { y = fwd ? -pad : H + pad; ty = fwd ? H + pad : -pad; x = rand(W * .15, W * .85); tx = rand(W * .15, W * .85); }
+    const l = Math.hypot(tx - x, ty - y);
+    animal = { type, x, y, dx: (tx - x) / l, dy: (ty - y) / l, a: Math.atan2(ty - y, tx - x), t: 0, moving: true,
+      speed: deck * ({ dog: 3.6, cat: 3, chicken: 1.8 })[type], col: Math.floor(rand(0, 3)) };
+  }
+  function stepAnimal(dt, now) {
+    const an = animal; an.t += dt;
+    const f = an.type === 'chicken' && an.t % 2.4 > 1.8 ? 0 : 1;          // chooks stop to peck
+    let vx = an.dx * an.speed * f, vy = an.dy * an.speed * f;
+    const avoid = (cx, cy, r) => {
+      const ox = an.x - cx, oy = an.y - cy, d = Math.hypot(ox, oy) || 1, range = r + deck * .9;
+      if (d >= range) return;
+      const side = an.dx * oy - an.dy * ox >= 0 ? 1 : -1, k = (1 - d / range) * an.speed * 1.6;
+      vx += -an.dy * side * k; vy += an.dx * side * k;
+      const min = r + deck * .25;
+      if (d < min) { an.x = cx + ox / d * min; an.y = cy + oy / d * min; }
+    };
+    for (const o of obstacles) { if (o.kind === 'hose') continue; const n = nearest(o, an.x, an.y); avoid(n[0], n[1], o.r); }
+    avoid(mower.x, mower.y, deck * .55);
+    an.x += vx * dt; an.y += vy * dt;
+    an.moving = Math.hypot(vx, vy) > 5;
+    if (an.moving) { let df = Math.atan2(vy, vx) - an.a; df = Math.atan2(Math.sin(df), Math.cos(df)); an.a += df * Math.min(1, dt * 9); }
+    const pad = deck * 2;
+    if (an.x < -pad || an.x > W + pad || an.y < -pad || an.y > H + pad) { animal = null; nextAnimal = now + petGap(); }
+  }
+  function drawAnimal() {
+    const an = animal, d = deck * 1.25, ph = an.moving ? an.t * 16 : 0, sw = Math.sin(ph);
+    const el = (x, y, rx, ry, rot) => { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot || 0, 0, TAU); ctx.fill(); };
+    ctx.save(); ctx.translate(an.x, an.y);
+    ctx.save(); ctx.translate(2.5, 4); ctx.rotate(an.a); ctx.fillStyle = 'rgba(15,35,10,.25)';
+    el(0, 0, d * (an.type === 'dog' ? .45 : an.type === 'cat' ? .33 : .22), d * (an.type === 'dog' ? .22 : an.type === 'cat' ? .15 : .17)); ctx.restore();
+    ctx.rotate(an.a); ctx.lineCap = 'round';
+    if (an.type === 'dog') {
+      const [body, dark] = [['#c58f4e', '#8a5a2b'], ['#3f3a36', '#24211e'], ['#e6d9be', '#b59d72']][an.col];
+      ctx.fillStyle = dark;
+      el(d * .26 + sw * d * .09, -d * .19, d * .09, d * .06); el(d * .26 - sw * d * .09, d * .19, d * .09, d * .06);
+      el(-d * .26 - sw * d * .09, -d * .19, d * .09, d * .06); el(-d * .26 + sw * d * .09, d * .19, d * .09, d * .06);
+      ctx.strokeStyle = body; ctx.lineWidth = d * .08; ctx.beginPath(); ctx.moveTo(-d * .38, 0); ctx.lineTo(-d * .62, Math.sin(an.t * 20) * d * .13); ctx.stroke();
+      ctx.fillStyle = body; el(0, 0, d * .42, d * .2);
+      el(d * .44, 0, d * .17, d * .16);
+      el(d * .58, 0, d * .1, d * .08);
+      ctx.fillStyle = dark; el(d * .38, -d * .16, d * .1, d * .06, -.5); el(d * .38, d * .16, d * .1, d * .06, .5);
+      ctx.fillStyle = '#1d1a18'; el(d * .66, 0, d * .035, d * .035);
+    } else if (an.type === 'cat') {
+      const [body, dark] = [['#d98a3d', '#b06a24'], ['#8f9398', '#6c7075'], ['#2e2c2a', '#1b1a19']][an.col];
+      ctx.strokeStyle = body; ctx.lineWidth = d * .055; ctx.beginPath(); ctx.moveTo(-d * .26, 0);
+      ctx.quadraticCurveTo(-d * .45, Math.sin(an.t * 5) * d * .05, -d * .62, Math.sin(an.t * 5) * d * .16); ctx.stroke();
+      ctx.fillStyle = dark;
+      el(d * .18 + sw * d * .07, -d * .12, d * .06, d * .04); el(d * .18 - sw * d * .07, d * .12, d * .06, d * .04);
+      el(-d * .18 - sw * d * .07, -d * .12, d * .06, d * .04); el(-d * .18 + sw * d * .07, d * .12, d * .06, d * .04);
+      ctx.fillStyle = body; el(0, 0, d * .3, d * .13);
+      el(d * .31, 0, d * .12, d * .115);
+      ctx.fillStyle = dark;
+      for (const sgn of [-1, 1]) { ctx.beginPath(); ctx.moveTo(d * .27, sgn * d * .06); ctx.lineTo(d * .33, sgn * d * .17); ctx.lineTo(d * .38, sgn * d * .07); ctx.fill(); }
+      ctx.fillStyle = '#e9a6b8'; el(d * .425, 0, d * .018, d * .018);
+    } else {
+      const [body, dark] = [['#f4efe1', '#d8d0bb'], ['#b5683a', '#8a4a26'], ['#3a3531', '#24201d']][an.col];
+      const bob = an.moving ? Math.sin(an.t * 12) * d * .03 : Math.abs(Math.sin(an.t * 9)) * d * .05;
+      ctx.strokeStyle = '#e0a22e'; ctx.lineWidth = d * .03; ctx.beginPath();
+      ctx.moveTo(0, -d * .07); ctx.lineTo(d * .08 + sw * d * .07, -d * .09); ctx.moveTo(0, d * .07); ctx.lineTo(d * .08 - sw * d * .07, d * .09); ctx.stroke();
+      ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(-d * .12, -d * .1); ctx.lineTo(-d * .34, 0); ctx.lineTo(-d * .12, d * .1); ctx.fill();
+      ctx.fillStyle = body; el(0, 0, d * .2, d * .16);
+      ctx.fillStyle = dark; el(-d * .02, -d * .1, d * .11, d * .05, .25); el(-d * .02, d * .1, d * .11, d * .05, -.25);
+      ctx.fillStyle = '#e0a22e'; ctx.beginPath(); ctx.moveTo(d * .27 + bob, -d * .035); ctx.lineTo(d * .36 + bob, 0); ctx.lineTo(d * .27 + bob, d * .035); ctx.fill();
+      ctx.fillStyle = body; el(d * .21 + bob, 0, d * .085, d * .08);
+      ctx.fillStyle = '#c9483a'; el(d * .2 + bob, 0, d * .05, d * .022);
+    }
+    ctx.restore();
+  }
+
   // ---------- loop ----------
   let last = 0;
   function frame(now) {
@@ -554,6 +632,8 @@
         particles.push({ x: spray.x, y: spray.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(.5, 1), t: 0, c: '#cfe9f5' });
       }
     }
+    if (!animal && now > nextAnimal) { if (nextAnimal) spawnAnimal(); else nextAnimal = now + petGap() * .6; }
+    if (animal) { stepAnimal(dt, now); dirty = true; }
     setHum(moving ? clamp(m.v / (deck * 2.4), .25, 1) : 0);
 
     for (const p of particles) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; }
@@ -569,6 +649,7 @@
     ctx.drawImage(hoseC, 0, 0, W, H);
     for (const p of particles) { ctx.globalAlpha = 1 - p.t / p.life; ctx.fillStyle = p.c || '#a9cf7a'; ctx.fillRect(p.x, p.y, p.c ? 3 : 2.2, p.c ? 3 : 2.2); }
     ctx.globalAlpha = 1;
+    if (animal) drawAnimal();
     drawMower();
     ctx.drawImage(top, 0, 0, W, H);
     const g = ctx.createRadialGradient(W * .3, H * .2, 0, W * .5, H * .5, Math.hypot(W, H) * .7);
