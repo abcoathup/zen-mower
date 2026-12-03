@@ -466,7 +466,7 @@
         diff = Math.atan2(Math.sin(diff), Math.cos(diff));
         const turn = 5.5 * dt;
         m.a += clamp(diff, -turn, turn);
-        const want = Math.min(deck * 3.3, dist * 4) * Math.max(.2, Math.cos(diff));
+        const want = Math.min(deck * 2.4, dist * 4) * Math.max(.2, Math.cos(diff));
         m.v += (want - m.v) * Math.min(1, dt * 6);
       } else m.v += (0 - m.v) * Math.min(1, dt * 10);
     } else m.v += (0 - m.v) * Math.min(1, dt * 5);
@@ -492,6 +492,13 @@
           if (!o.cut) { o.cut = true; say('You cut the hose.', true); spray = { x: o.x, y: o.y, until: now + 5000 }; }
         } else if (!o.cut && d < o.r + deck * 1.5) say('Don\u2019t cut the hose.');
       }
+      for (const o of obstacles) {                         // a gentle word on the way past
+        if (o.kind !== 'slide' && o.kind !== 'hoist') continue;
+        const q = nearest(o, m.x, m.y), d = Math.hypot(m.x - q[0], m.y - q[1]);
+        const near = d < (o.kind === 'slide' ? o.r + deck * .9 : o.sp * .8);
+        if (near && !o.near) say(o.kind === 'slide' ? 'Mind the slide.' : 'Mind the washing line.');
+        o.near = near;
+      }
       const fresh = mowSegment(px, py, m.x, m.y);
       if (fresh) {
         updateHud();
@@ -509,7 +516,7 @@
         particles.push({ x: spray.x, y: spray.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(.5, 1), t: 0, c: '#cfe9f5' });
       }
     }
-    setHum(moving ? clamp(m.v / (deck * 3.3), .25, 1) : 0);
+    setHum(moving ? clamp(m.v / (deck * 2.4), .25, 1) : 0);
 
     for (const p of particles) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; }
     if (particles.length) { particles = particles.filter(p => p.t < p.life); dirty = true; }
