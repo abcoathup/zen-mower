@@ -505,6 +505,7 @@
     const an = animal; an.t += dt;
     const f = an.type === 'chicken' && an.t % 2.4 > 1.8 ? 0 : 1;          // chooks stop to peck
     let vx = an.dx * an.speed * f, vy = an.dy * an.speed * f;
+    const sx = an.x, sy = an.y;
     const avoid = (cx, cy, r) => {
       const ox = an.x - cx, oy = an.y - cy, d = Math.hypot(ox, oy) || 1, range = r + deck * .9;
       if (d >= range) return;
@@ -516,6 +517,17 @@
     for (const o of obstacles) { if (o.kind === 'hose') continue; const n = nearest(o, an.x, an.y); avoid(n[0], n[1], o.r); }
     avoid(mower.x, mower.y, deck * .55);
     an.x += vx * dt; an.y += vy * dt;
+    // boxed in (say, between the mower and a tree): pick a clear way out and run that way instead
+    an.stuck = f && Math.hypot(an.x - sx, an.y - sy) < an.speed * dt * .3 ? (an.stuck || 0) + dt : 0;
+    if (an.stuck > .3) {
+      an.stuck = 0;
+      const away = Math.atan2(an.y - mower.y, an.x - mower.x);
+      for (const turn of [0, .9, -.9, 1.57, -1.57, 2.2, -2.2]) {
+        const cx = Math.cos(away + turn), cy = Math.sin(away + turn), qx = an.x + cx * deck * 1.3, qy = an.y + cy * deck * 1.3;
+        if (obstacles.some(o => { if (o.kind === 'hose') return false; const n = nearest(o, qx, qy); return Math.hypot(qx - n[0], qy - n[1]) < o.r + deck * .35; })) continue;
+        an.dx = cx; an.dy = cy; break;
+      }
+    }
     an.moving = Math.hypot(vx, vy) > 5;
     if (!an.said && an.x > 0 && an.x < W && an.y > 0 && an.y < H) { an.said = true; say('Watch out for the ' + an.type + '.'); }
     if (an.moving) { let df = Math.atan2(vy, vx) - an.a; df = Math.atan2(Math.sin(df), Math.cos(df)); an.a += df * Math.min(1, dt * 9); }
