@@ -387,6 +387,16 @@
     }
   }
 
+  let sayTimer = 0, sayUntil = 0;
+  function say(text) {
+    const now = performance.now();
+    if (now < sayUntil) return;                 // already showing
+    sayUntil = now + 2600;
+    const h = $('hint'); h.textContent = text; h.style.transition = 'opacity .3s ease'; h.style.opacity = 1;
+    clearTimeout(sayTimer);
+    sayTimer = setTimeout(() => { h.style.transition = ''; h.style.opacity = 0; }, 2200);
+  }
+
   // ---------- loop ----------
   let last = 0;
   function frame(now) {
@@ -412,7 +422,7 @@
       m.x += Math.cos(m.a) * m.v * dt; m.y += Math.sin(m.a) * m.v * dt;
       for (const o of obstacles) {
         const dx = m.x - o.x, dy = m.y - o.y, d = Math.hypot(dx, dy) || 1, min = o.r + deck * .45;
-        if (d < min) { m.x = o.x + dx / d * min; m.y = o.y + dy / d * min; }
+        if (d < min) { m.x = o.x + dx / d * min; m.y = o.y + dy / d * min; if (o.kind === 'hose') say("Don’t cut the hose."); }
       }
       const e = deck * .3;
       m.x = clamp(m.x, e, W - e); m.y = clamp(m.y, e, H - e);
