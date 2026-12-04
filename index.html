@@ -129,7 +129,7 @@
   let lawn, lctx, decor, top, hoseC, hctx, spray = null;       // offscreen layers
   let obstacles = [];
   let grid, cols, rows, cs, lawnCells = 0, mowedCells = 0;
-  let drive = null, pavers = [];
+  let drive = null, pavers = [], light = 'day', sun = 1, rest = [], restAt = 0;
   function nearest(o, px, py) {
     const vx = o.bx - o.ax, vy = o.by - o.ay, l = vx * vx + vy * vy;
     const t = l ? clamp(((px - o.ax) * vx + (py - o.ay) * vy) / l, 0, 1) : 0;
@@ -214,7 +214,9 @@
 
     // yard: front (driveway down one side), back (Hills hoist with pavers), or just a plain lawn
     obstacles = []; drive = null; pavers = [];
-    const pick = Math.random(), yard = pick < .35 ? 'front' : pick < .7 ? 'back' : 'plain';
+    const tod = Math.random(); light = tod < .55 ? 'day' : tod < .8 ? 'golden' : 'dusk';
+    sun = { day: 1, golden: 1.9, dusk: 2.5 }[light];
+    const pick = Math.random(), yard = pick < .22 ? 'front' : pick < .44 ? 'back' : 'plain';
     let lx0 = 0, lx1 = W, path = null;
     if (yard === 'front') {
       const dw = clamp(W * .21, deck * 1.7, deck * 3);
@@ -225,12 +227,12 @@
     const start = { x: (lx0 + lx1) / 2, y: H - Math.max(deck * 1.6, 90) };
     const want = clamp(Math.round((lx1 - lx0) * H / 38000), 8, 16);
     document.body.dataset.yard = yard;
-    const kinds = ['tree', 'tree', 'tree', 'tree', 'tree', 'bed', 'rock'];
+    const kinds = ['tree', 'tree', 'tree', 'tree', 'tree', 'tree', 'tree', 'tree', 'bed', 'rock'];
     const queue = yard === 'back' ? ['hoist'] : [];
-    queue.push('hose');
-    if (yard !== 'front' && Math.random() < .75) queue.push('slide');
+    if (Math.random() < .45) queue.push('hose');
+    if (yard !== 'front' && Math.random() < .3) queue.push('slide');
     queue.push('tree', 'tree', 'tree', 'tree');
-    if (Math.random() < .3) queue.push('pond');          // an occasional pond, one at most
+    if (Math.random() < .12) queue.push('pond');          // an occasional pond, one at most
     while (queue.length < want) queue.push(kinds[Math.floor(Math.random() * kinds.length)]);
     for (const kind of queue) {
       for (let tries = 0; tries < (kind === 'hose' ? 1500 : 300); tries++) {
@@ -295,7 +297,7 @@
     }
 
     mower = { x: start.x, y: start.y, a: -Math.PI / 2, v: 0, blade: 0 };
-    particles = []; target = null; celebrated = false; animal = null; nextAnimal = 0;
+    particles = []; target = null; celebrated = false; rest = []; restAt = 0; animal = null; nextAnimal = 0;
     $('done').classList.remove('show');
     mowSegment(mower.x, mower.y + 1, mower.x, mower.y);
     updateHud(); dirty = true;
@@ -469,7 +471,7 @@
       t.fillStyle = '#7d8186'; t.beginPath(); t.arc(x, y, d * .11, 0, TAU); t.fill();
       t.fillStyle = '#c3c7cb'; t.beginPath(); t.arc(x, y, d * .05, 0, TAU); t.fill();
     } else { // tree: shade on the lawn, canopy above the mower
-      c.fillStyle = 'rgba(20,45,15,.28)'; blob(c, x + r * .22, y + r * .28, r * 1.12, .07, seed); c.fill();
+      c.fillStyle = 'rgba(20,45,15,.28)'; blob(c, x + r * .22 * sun, y + r * .28 * sun, r * 1.12, .07, seed); c.fill();
       t.fillStyle = '#356b35'; blob(t, x, y, r * 1.1, .07, seed); t.fill();
       t.fillStyle = '#44803f'; blob(t, x - r * .1, y - r * .12, r * .82, .09, seed + 1); t.fill();
       t.fillStyle = '#5a9649'; blob(t, x - r * .22, y - r * .26, r * .48, .1, seed + 3); t.fill();
@@ -566,7 +568,7 @@
       }
     }
     an.moving = Math.hypot(vx, vy) > 5;
-    if (!an.said && an.x > 0 && an.x < W && an.y > 0 && an.y < H) { an.said = true; say('Watch out for the ' + an.type + '.'); }
+    if (!an.said && an.x > 0 && an.x < W && an.y > 0 && an.y < H) { an.said = true; say('Watch out for the ' + an.type + '.'); animalSound(an.type); }
     if (an.moving) { let df = Math.atan2(vy, vx) - an.a; df = Math.atan2(Math.sin(df), Math.cos(df)); an.a += df * Math.min(1, dt * 9); }
     const pad = deck * 2;
     if (an.x < -pad || an.x > W + pad || an.y < -pad || an.y > H + pad) { animal = null; nextAnimal = now + petGap(); }
@@ -741,6 +743,13 @@
     }
     if (!animal && now > nextAnimal) { if (nextAnimal) spawnAnimal(); else nextAnimal = now + petGap() * .6; }
     if (animal) { stepAnimal(dt, now); dirty = true; }
+    if (lawnCells && mowedCells >= lawnCells * .9 && mowedCells < lawnCells) {
+      if (now > restAt) {
+        restAt = now + 350; rest = [];
+        for (let j = 0; j < rows && rest.length < 400; j++) for (let i = 0; i < cols; i++) if (!grid[j * cols + i]) rest.push([(i + .5) * cs, (j + .5) * cs]);
+      }
+      dirty = true;
+    } else if (rest.length) { rest = []; dirty = true; }
     setHum(moving ? clamp(m.v / (deck * 2.4), .25, 1) : 0);
 
     for (const p of particles) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; }
@@ -759,8 +768,15 @@
     if (animal) drawAnimal();
     drawMower();
     ctx.drawImage(top, 0, 0, W, H);
+    if (rest.length) {                                    // a soft shimmer on the last unmowed patches
+      const t = performance.now();
+      ctx.fillStyle = '#fff6c8';
+      for (const q of rest) { ctx.globalAlpha = .3 + .25 * Math.sin(t / 320 + q[0] * .05 + q[1] * .03); ctx.beginPath(); ctx.arc(q[0], q[1], cs * .42, 0, TAU); ctx.fill(); }
+      ctx.globalAlpha = 1;
+    }
     const g = ctx.createRadialGradient(W * .3, H * .2, 0, W * .5, H * .5, Math.hypot(W, H) * .7);
-    g.addColorStop(0, 'rgba(255,244,200,.10)'); g.addColorStop(1, 'rgba(20,45,40,.20)');
+    const tint = { day: ['rgba(255,244,200,.10)', 'rgba(20,45,40,.20)'], golden: ['rgba(255,200,110,.17)', 'rgba(150,70,20,.20)'], dusk: ['rgba(150,130,200,.20)', 'rgba(22,26,74,.42)'] }[light];
+    g.addColorStop(0, tint[0]); g.addColorStop(1, tint[1]);
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
 
@@ -848,9 +864,9 @@
     humGain.gain.setTargetAtTime(level ? .10 + .10 * level : 0, t, level ? .12 : .35);
     humFilter.frequency.setTargetAtTime(220 + 260 * level, t, .2);
   }
-  function tone(f0, f1, at, dur, vol) {
+  function tone(f0, f1, at, dur, vol, type) {
     const o = ac.createOscillator(), g = ac.createGain();
-    o.type = 'sine'; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + dur);
+    o.type = type || 'sine'; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + dur);
     g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + dur * .2); g.gain.exponentialRampToValueAtTime(.0001, at + dur);
     o.connect(g); g.connect(master); o.start(at); o.stop(at + dur + .05);
   }
@@ -868,14 +884,31 @@
     const t = ac.currentTime;
     [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, f, t + i * .22, 1.6, .05));
   }
+  function animalSound(type) {
+    if (!soundOn || !ac || ac.state !== 'running') return;
+    const t = ac.currentTime + .02;
+    if (type === 'dog') { tone(300, 150, t, .13, .12, 'triangle'); tone(320, 150, t + .22, .14, .12, 'triangle'); }
+    else if (type === 'cat') { tone(560, 860, t, .2, .05, 'triangle'); tone(860, 470, t + .18, .34, .05, 'triangle'); }
+    else if (type === 'chicken') { for (let i = 0; i < 3; i++) tone(720, 520, t + i * .17, .06, .06, 'triangle'); tone(950, 620, t + .56, .14, .06, 'triangle'); }
+    else if (type === 'duck') { for (let i = 0; i < 3; i++) tone(430, 290, t + i * .2, .13, .035, 'sawtooth'); }
+    else if (type === 'fox') { tone(900, 1500, t, .09, .05, 'triangle'); tone(1500, 700, t + .08, .16, .05, 'triangle'); tone(950, 1400, t + .36, .08, .04, 'triangle'); tone(1400, 720, t + .43, .15, .04, 'triangle'); }
+    else if (type === 'elephant') { tone(360, 640, t, .45, .045, 'sawtooth'); tone(640, 430, t + .42, .4, .045, 'sawtooth'); }
+    else if (type === 'unicorn') { [1046.5, 1318.5, 1568, 2093].forEach((f, i) => tone(f, f, t + i * .09, .6, .035)); }
+  }
+  let wantSound = false;                                   // sound was on last visit: start it on the first touch
+  try { wantSound = localStorage.getItem('zen-mower-sound') === '1'; } catch (_) {}
   function setSound(on) {
     if (on && !ac && !initAudio()) on = false;
     soundOn = on;
     if (ac) { resumeAudio(); master.gain.setTargetAtTime(on ? 1 : 0, ac.currentTime, .2); }
     $('snd').setAttribute('aria-pressed', on); $('waves').setAttribute('opacity', on ? 1 : .25);
     if (on) birdTimer = setTimeout(birds, 1500); else clearTimeout(birdTimer);
+    try { localStorage.setItem('zen-mower-sound', on ? '1' : '0'); } catch (_) {}
   }
-  $('snd').addEventListener('click', () => setSound(!soundOn));
+  $('snd').addEventListener('click', () => { const on = !(soundOn || wantSound); wantSound = false; setSound(on); });
+  if (wantSound) { $('snd').setAttribute('aria-pressed', true); $('waves').setAttribute('opacity', 1); }
+  for (const ev of ['pointerup', 'touchend'])
+    document.addEventListener(ev, e => { if (wantSound && !(e.target.closest && e.target.closest('#snd'))) { wantSound = false; setSound(true); } });
   document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : (soundOn && ac.resume()); });
 
   newGarden();
