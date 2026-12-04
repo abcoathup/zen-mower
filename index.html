@@ -883,15 +883,46 @@
     const t = ac.currentTime;
     [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, f, t + i * .22, 1.6, .05));
   }
+  // a pitched voice shaped by a band-pass filter, optionally fluttering; and a short breath of noise
+  function voice(at, dur, vol, pts, o) {
+    const osc = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+    osc.type = o.type || 'sawtooth'; osc.frequency.setValueAtTime(pts[0][1], at);
+    for (let i = 1; i < pts.length; i++) osc.frequency.exponentialRampToValueAtTime(pts[i][1], at + pts[i][0] * dur);
+    f.type = 'bandpass'; f.frequency.value = o.bp; f.Q.value = o.q || 1.2;
+    g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + (o.att || .02));
+    g.gain.setValueAtTime(vol, at + dur * (o.hold || .5)); g.gain.exponentialRampToValueAtTime(.0001, at + dur);
+    osc.connect(f); f.connect(g);
+    if (o.trem) {
+      const l = ac.createOscillator(), lg = ac.createGain(), tg = ac.createGain();
+      l.frequency.value = o.trem; lg.gain.value = .4; tg.gain.value = .6;
+      l.connect(lg); lg.connect(tg.gain); g.connect(tg); tg.connect(master); l.start(at); l.stop(at + dur + .1);
+    } else g.connect(master);
+    osc.start(at); osc.stop(at + dur + .1);
+  }
+  let white = null;
+  function burst(at, dur, vol, bp) {
+    if (!white) { white = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = white.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = white; f.type = 'bandpass'; f.frequency.value = bp; f.Q.value = .8;
+    g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + .01); g.gain.exponentialRampToValueAtTime(.0001, at + dur);
+    src.connect(f); f.connect(g); g.connect(master); src.start(at); src.stop(at + dur + .05);
+  }
   function animalSound(type) {
     if (!soundOn || !ac || ac.state !== 'running') return;
     const t = ac.currentTime + .02;
-    if (type === 'dog') { tone(300, 150, t, .13, .12, 'triangle'); tone(320, 150, t + .22, .14, .12, 'triangle'); }
+    if (type === 'dog') {                                  // two gruff barks: a fast falling growl plus a puff of breath
+      for (const at of [t, t + .3]) { voice(at, .17, .45, [[0, 540], [.2, 400], [1, 170]], { bp: 750, q: 1.1, att: .008, hold: .3 }); burst(at, .1, .22, 1300); }
+    }
     else if (type === 'cat') { tone(560, 860, t, .2, .05, 'triangle'); tone(860, 470, t + .18, .34, .05, 'triangle'); }
     else if (type === 'chicken') { for (let i = 0; i < 3; i++) tone(720, 520, t + i * .17, .06, .06, 'triangle'); tone(950, 620, t + .56, .14, .06, 'triangle'); }
     else if (type === 'duck') { for (let i = 0; i < 3; i++) tone(430, 290, t + i * .2, .13, .035, 'sawtooth'); }
     else if (type === 'fox') { tone(900, 1500, t, .09, .05, 'triangle'); tone(1500, 700, t + .08, .16, .05, 'triangle'); tone(950, 1400, t + .36, .08, .04, 'triangle'); tone(1400, 720, t + .43, .15, .04, 'triangle'); }
-    else if (type === 'elephant') { tone(360, 640, t, .45, .045, 'sawtooth'); tone(640, 430, t + .42, .4, .045, 'sawtooth'); }
+    else if (type === 'elephant') {                        // a brassy, fluttering trumpet that swoops up and tails off
+      const sweep = k => [[0, 420 * k], [.18, 760 * k], [.6, 880 * k], [1, 540 * k]];
+      voice(t, 1.1, .32, sweep(1), { bp: 1100, q: .9, att: .06, hold: .7, trem: 27 });
+      voice(t, 1.1, .12, sweep(1.5), { bp: 1900, q: 1, att: .06, hold: .7, trem: 27 });
+      burst(t, 1, .04, 2200);
+    }
     else if (type === 'unicorn') { [1046.5, 1318.5, 1568, 2093].forEach((f, i) => tone(f, f, t + i * .09, .6, .035)); }
   }
   let wantSound = false;                                   // sound was on last visit: start it on the first touch
