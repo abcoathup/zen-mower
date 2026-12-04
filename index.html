@@ -525,7 +525,7 @@
 
   // ---------- visitors: now and then a dog, a cat or a chook trots across the lawn ----------
   let animal = null, nextAnimal = 0;
-  const petGap = () => location.hash === '#pets' ? 1500 : rand(90000, 180000);
+  const petGap = () => location.hash === '#animals' ? 1500 : rand(90000, 180000);
   function spawnAnimal() {
     const type = ['dog', 'dog', 'cat', 'cat', 'chicken', 'chicken', 'duck', 'duck', 'fox', 'fox', 'elephant', 'unicorn'][Math.floor(rand(0, 12))];
     const horiz = Math.random() < .75, fwd = Math.random() < .5, pad = deck * 1.2;
