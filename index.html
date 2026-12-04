@@ -532,7 +532,7 @@
     else { y = fwd ? -pad : H + pad; ty = fwd ? H + pad : -pad; x = rand(W * .15, W * .85); tx = rand(W * .15, W * .85); }
     const l = Math.hypot(tx - x, ty - y);
     animal = { type, x, y, dx: (tx - x) / l, dy: (ty - y) / l, a: Math.atan2(ty - y, tx - x), t: 0, moving: true,
-      rad: type === 'elephant' ? deck * .55 : type === 'unicorn' ? deck * .25 : 0,
+      rad: type === 'elephant' ? deck * .9 : type === 'unicorn' ? deck * .4 : 0,
       speed: deck * ({ dog: 3.6, cat: 3, chicken: 1.8, duck: 1.6, elephant: 1.5, fox: 4, unicorn: 2.6 })[type], col: Math.floor(rand(0, 3)) };
   }
   function stepAnimal(dt, now) {
@@ -572,7 +572,7 @@
     if (an.x < -pad || an.x > W + pad || an.y < -pad || an.y > H + pad) { animal = null; nextAnimal = now + petGap(); }
   }
   function drawAnimal() {
-    const an = animal, d = deck * 1.25, ph = an.moving ? an.t * 16 : 0, sw = Math.sin(ph);
+    const an = animal, d = deck * 1.25 * ({ elephant: 1.6, unicorn: 1.4 }[animal.type] || 1), ph = an.moving ? an.t * 16 : 0, sw = Math.sin(ph);
     const el = (x, y, rx, ry, rot) => { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot || 0, 0, TAU); ctx.fill(); };
     ctx.save(); ctx.translate(an.x, an.y);
     ctx.save(); ctx.translate(2.5, 4); ctx.rotate(an.a); ctx.fillStyle = 'rgba(15,35,10,.25)';
